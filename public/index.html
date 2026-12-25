@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emergency Fund Planner — sample project</title>
+<style>
+  body{font-family:system-ui,Arial,sans-serif;margin:0;background:#fff8f0;color:#141414}
+  header{background:#111;color:#fff;padding:2rem 1.25rem}
+  header h1{margin:0;font-size:2.2rem} header p{max-width:44rem}
+  main{max-width:62rem;margin:0 auto;padding:1.25rem;display:grid;gap:1.25rem}
+  section{background:#fff;border:2px solid #111;border-radius:14px;padding:1.25rem}
+  form{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:1rem}
+  label{display:grid;gap:.35rem;font-weight:600}
+  input,select{padding:.6rem;border:2px solid #111;border-radius:8px;font-size:1rem}
+  input:focus,select:focus,button:focus{outline:3px solid #d92323;outline-offset:2px}
+  button{background:#d92323;color:#fff;border:0;border-radius:8px;padding:.7rem 1.2rem;font-size:1rem;cursor:pointer}
+  .bar{height:1.4rem;border:2px solid #111;border-radius:999px;overflow:hidden;background:#fff}
+  .bar>div{height:100%;background:#d92323}
+  table{border-collapse:collapse;width:100%} th,td{border:1px solid #999;padding:.45rem;text-align:left}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:1rem}
+  .card{border:2px solid #111;border-radius:12px;padding:1rem}.card b{font-size:1.5rem;display:block}
+</style>
+</head>
+<body>
+<header>
+  <h1>Emergency Fund Planner</h1>
+  <p>How many months of essential expenses should you keep in reserve — and how long until you get there?
+     Sample data only; an educational demo, not financial advice.</p>
+</header>
+<main>
+  <section aria-labelledby="inputs-h">
+    <h2 id="inputs-h">Your sample numbers</h2>
+    <form id="form">
+      <label>Monthly essential expenses ($) <input id="monthlyEssentialExpenses" type="number" min="1" value="3200" required></label>
+      <label>Monthly income ($) <input id="monthlyIncome" type="number" min="0" value="6500" required></label>
+      <label>Current savings ($) <input id="currentSavings" type="number" min="0" value="7500" required></label>
+      <label>Monthly contribution ($) <input id="monthlyContribution" type="number" min="0" value="400" required></label>
+      <label>Target months <input id="targetMonths" type="number" min="1" max="24" value="6" required></label>
+      <label>Dependents <input id="dependents" type="number" min="0" max="10" value="1" required></label>
+      <label>Sample APY (%) <input id="sampleApyPercent" type="number" min="0" max="20" step="0.1" value="4" required></label>
+      <label>Income type
+        <select id="incomeType">
+          <option value="dual-stable">Dual stable income</option>
+          <option value="single" selected>Single income</option>
+          <option value="variable">Variable income</option>
+        </select>
+      </label>
+      <button type="submit">Analyze</button>
+    </form>
+    <p id="error" role="alert"></p>
+  </section>
+
+  <section aria-labelledby="results-h" aria-live="polite">
+    <h2 id="results-h">Results</h2>
+    <div id="results"><p>Loading sample analysis…</p></div>
+  </section>
+
+  <section aria-labelledby="stress-h">
+    <h2 id="stress-h">Stress tests</h2>
+    <div id="stress"></div>
+  </section>
+
+  <section aria-labelledby="scenarios-h">
+    <h2 id="scenarios-h">Saved sample scenarios</h2>
+    <div id="scenarios"></div>
+  </section>
+</main>
+<script>
+const money = n => n.toLocaleString("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0});
+const fields = ["monthlyEssentialExpenses","monthlyIncome","currentSavings","monthlyContribution","targetMonths","dependents","sampleApyPercent"];
+function profile(){ const p={incomeType:document.getElementById("incomeType").value};
+  fields.forEach(f=>p[f]=Number(document.getElementById(f).value)); return p; }
+async function analyze(e){ if(e) e.preventDefault();
+  const res = await fetch("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(profile())});
+  const data = await res.json();
+  if(!res.ok){ document.getElementById("error").textContent = Object.values(data.errors||{}).join(". "); return; }
+  document.getElementById("error").textContent = "";
+  const a = data.analysis;
+  document.getElementById("results").innerHTML = `
+    <h3>${a.status.label}</h3>
+    <div class="cards">
+      <div class="card">Recommended<b>${a.recommended.months} months</b>${money(a.recommended.targetAmount)}</div>
+      <div class="card">Target<b>${money(a.targetAmount)}</b>${a.targetMonths} months of essentials</div>
+      <div class="card">Covered now<b>${a.monthsCovered} months</b>${money(a.currentSavings)} saved</div>
+      <div class="card">Gap<b>${money(a.gap)}</b>${a.monthsToGoal===null?"unreachable at $0/month":a.monthsToGoal+" month(s) to goal"}</div>
+    </div>
+    <p>Why ${a.recommended.months} months?</p>
+    <ul>${a.recommended.reasons.map(r=>`<li>${r.label}: +${r.months} month(s)</li>`).join("")}</ul>
+    <p>Progress to target: ${a.progressPercent}%</p>
+    <div class="bar" role="progressbar" aria-valuenow="${a.progressPercent}" aria-valuemin="0" aria-valuemax="100" aria-label="Progress to target ${a.progressPercent}%"><div style="width:${a.progressPercent}%"></div></div>
+    <h3>Projections (sample APY, monthly compounding)</h3>
+    <ul>${a.projections.map(p=>`<li>${p.months} months: ${money(p.balance)}</li>`).join("")}</ul>
+    <h3>Contribution scenarios</h3>
+    <ul>${data.contributionScenarios.map(c=>`<li>${money(c.monthlyContribution)}/month${c.isCurrent?" (current)":""}: ${c.monthsToGoal} month(s) to goal</li>`).join("")}</ul>
+    <h3>Milestones</h3>
+    <ul>${a.milestones.map(m=>`<li>${m.months} month(s) — ${money(m.amount)}: ${m.reached?"reached":m.monthsAway+" month(s) away"}</li>`).join("")}</ul>`;
+  document.getElementById("stress").innerHTML =
+    `<table><thead><tr><th>Scenario</th><th>Need</th><th>Covered?</th><th>Shortfall</th></tr></thead><tbody>${
+      data.stressTests.map(s=>`<tr><td>${s.scenario}</td><td>${money(s.need)}</td><td>${s.covered?"Yes":"No"}</td><td>${money(s.shortfall)}</td></tr>`).join("")
+    }</tbody></table>`;
+}
+async function scenarios(){
+  const data = await (await fetch("/api/scenarios")).json();
+  document.getElementById("scenarios").innerHTML =
+    `<ul>${data.scenarios.map(s=>`<li><b>${s.name}</b> — ${s.analysis.monthsCovered} months covered, gap ${money(s.analysis.gap)}, ${s.analysis.status.label}</li>`).join("")}</ul>`;
+}
+document.getElementById("form").addEventListener("submit", analyze);
+analyze(); scenarios();
+</script>
+</body>
+</html>
